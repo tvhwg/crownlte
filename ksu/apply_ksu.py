@@ -11,11 +11,11 @@ root = sys.argv[1]
 GUARD = "#if defined(CONFIG_KSU) && !defined(CONFIG_KPROBES)\n"
 
 
-def edit(path, steps):
+def edit(path, steps, guard=True):
     p = os.path.join(root, path)
     with open(p, encoding="utf-8", errors="surrogateescape", newline="") as f:
         s = f.read()
-    if "ksu_handle_" in s or "kernelsu" in s:
+    if guard and ("ksu_handle_" in s or "kernelsu" in s):
         sys.exit("already patched: " + path)
     for where, anchor, new in steps:
         n = s.count(anchor)
@@ -159,6 +159,47 @@ edit("security/selinux/hooks.c", [
      "\t}\n"
      "#endif\n"),
 ])
+
+# KernelSU-Next v3.1.0-legacy only loads its SELinux rules when Android 10+'s
+# "/system/bin/init second_stage" is exec'd. Android 9 re-execs "/init" with
+# INIT_SECOND_STAGE=true in the environment instead, so the rules were never
+# loaded there (su domain had no permissions). Detect the Pie form as well, and
+# fall back to the first zygote exec.
+edit("KernelSU-Next/kernel/ksud.c", [
+    ("before",
+     "    if (unlikely(\n            first_zygote &&\n",
+     "    /* Android 9: second stage is /init re-exec'd with INIT_SECOND_STAGE=true */\n"
+     "    if (unlikely(!init_second_stage_executed && envp &&\n"
+     "                 !strcmp(filename->name, \"/init\"))) {\n"
+     "        char ebuf[32];\n"
+     "        int ei, en = count(*envp, MAX_ARG_STRINGS);\n"
+     "        for (ei = 0; ei < en && ei < 128; ei++) {\n"
+     "            const char __user *ep = get_user_arg_ptr(*envp, ei);\n"
+     "            if (!ep || IS_ERR(ep))\n"
+     "                break;\n"
+     "            if (strncpy_from_user_nofault(ebuf, ep, sizeof(ebuf)) <= 0)\n"
+     "                continue;\n"
+     "            ebuf[sizeof(ebuf) - 1] = 0;\n"
+     "            if (!strcmp(ebuf, \"INIT_SECOND_STAGE=true\") ||\n"
+     "                !strcmp(ebuf, \"INIT_SECOND_STAGE=1\")) {\n"
+     "                pr_info(\"/init second stage (env) executed\\n\");\n"
+     "                apply_kernelsu_rules();\n"
+     "                setup_ksu_cred();\n"
+     "                init_second_stage_executed = true;\n"
+     "                break;\n"
+     "            }\n"
+     "        }\n"
+     "    }\n\n"),
+    ("after",
+     "            pr_info(\"exec zygote, /data prepared, second_stage: %d\\n\",\n"
+     "                    init_second_stage_executed);\n",
+     "            if (!init_second_stage_executed) {\n"
+     "                pr_info(\"second stage not seen, applying rules at zygote\\n\");\n"
+     "                apply_kernelsu_rules();\n"
+     "                setup_ksu_cred();\n"
+     "                init_second_stage_executed = true;\n"
+     "            }\n"),
+], guard=False)
 
 # Build glue: drivers/kernelsu -> ../KernelSU-Next/kernel
 p = os.path.join(root, "drivers/Makefile")
