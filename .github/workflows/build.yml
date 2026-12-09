@@ -1,0 +1,54 @@
+name: build-ksun-star2lte
+on:
+  push:
+    branches: [ksun-build]
+
+env:
+  KERNEL_REPO: https://github.com/Eamo5/starlte.git
+  KERNEL_SHA: b651f122ff9b4ad45065688431cf44b5377b47d4
+  KSU_SRC_REPO: https://github.com/duhansysl/exynos9810-kernel.git
+  KSU_SRC_SHA: 06a7ccbae3688c0acbe8f75d900e479debf32872
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch kernel source (Endurance 4.9.190, the build running on the phone)
+        run: |
+          git init -q kernel
+          git -C kernel remote add origin "$KERNEL_REPO"
+          git -C kernel fetch -q --depth 1 origin "$KERNEL_SHA"
+          git -C kernel checkout -q FETCH_HEAD
+          git -C kernel log --oneline -1
+
+      - name: Fetch KernelSU-Next v3.1.0-legacy sources (as vendored by DS-ACK)
+        run: |
+          git init -q dsack
+          git -C dsack remote add origin "$KSU_SRC_REPO"
+          git -C dsack sparse-checkout set KernelSU-Next
+          git -C dsack fetch -q --depth 1 --filter=blob:none origin "$KSU_SRC_SHA"
+          git -C dsack checkout -q FETCH_HEAD
+          cp -r dsack/KernelSU-Next kernel/KernelSU-Next
+          ls kernel/KernelSU-Next/kernel | head -5
+
+      - name: Build
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD":/w -w /w ubuntu:20.04 bash /w/ksu/build.sh
+
+      - name: Tail of logs on failure
+        if: failure()
+        run: |
+          for f in out/ksu.log out/build.log; do
+            [ -f "$f" ] && { echo "==== $f"; grep -n -E "error|Error|undefined|\*\*\*" "$f" | head -80; echo "---- tail"; tail -40 "$f"; }
+          done || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ksun-star2lte
+          path: out/
+          retention-days: 14
