@@ -34,6 +34,15 @@ jobs:
           cp -r dsack/KernelSU-Next kernel/KernelSU-Next
           ls kernel/KernelSU-Next/kernel | head -5
 
+      - name: Provide WireGuard sources (the tree downloads them at build time from a URL that is gone)
+        run: |
+          git clone -q --depth 1 -b v1.0.20220627 https://github.com/WireGuard/wireguard-linux-compat.git wg
+          rm -rf kernel/net/wireguard
+          cp -r wg/src kernel/net/wireguard
+          sed -i 's/tristate/bool/;s/default m/default y/;' kernel/net/wireguard/Kconfig
+          touch kernel/net/wireguard/.check
+          cat kernel/net/wireguard/version.h
+
       - name: Build
         run: |
           mkdir -p out
