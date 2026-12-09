@@ -186,9 +186,7 @@ for a, b in (("KSU_VERSION_FALLBACK := 1\n", "KSU_VERSION_FALLBACK := 33024\n"),
         sys.exit("Kbuild: anchor missing: " + a)
     s = s.replace(a, b)
 # This tree compiles with -Werror; KernelSU-Next has GCC-only format warnings (it targets clang).
-s += "
-ccflags-y += -Wno-error -Wno-format
-"
+s += chr(10) + "ccflags-y += -Wno-error -Wno-format" + chr(10)
 with open(p, "w", newline="") as f:
     f.write(s)
 print("done")
