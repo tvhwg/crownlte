@@ -20,6 +20,10 @@ sed -i 's/#if defined(__ANDROID__) || defined(__TIZEN__)/#if 1/' drivers/usb/gad
 grep -n "#if 1" drivers/usb/gadget/function/f_conn_gadget.ioctl.h
 
 
+# EXYNOS_FMP_FIPS runs scripts/fmp/*.py at vmlinux link time via ./ (shebang+exec);
+# the checked-out files are mode 644 -> Error 126. Make all build .py/.sh executable.
+find scripts -type f \( -name "*.py" -o -name "*.sh" \) -exec chmod +x {} + 2>/dev/null || true
+
 make exynos9810-crownlte_defconfig
 scripts/config --set-str LOCALVERSION "-N960N-Q-4.9-KSUN" --enable KSU --enable KALLSYMS_ALL
 make olddefconfig
