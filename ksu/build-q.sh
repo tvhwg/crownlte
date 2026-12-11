@@ -14,6 +14,12 @@ aarch64-linux-gnu-gcc --version | head -1
 
 python3 /w/ksu/apply_ksu.py /w/kernel
 
+# conn_gadget ioctl macros are guarded by #if defined(__ANDROID__) (only set by the
+# Android clang toolchain); this cross-GCC build lacks it, so unguard them.
+sed -i 's/#if defined(__ANDROID__) || defined(__TIZEN__)/#if 1/' drivers/usb/gadget/function/f_conn_gadget.ioctl.h
+grep -n "#if 1" drivers/usb/gadget/function/f_conn_gadget.ioctl.h
+
+
 make exynos9810-crownlte_defconfig
 scripts/config --set-str LOCALVERSION "-N960N-Q-4.9-KSUN" --enable KSU --enable KALLSYMS_ALL
 make olddefconfig
