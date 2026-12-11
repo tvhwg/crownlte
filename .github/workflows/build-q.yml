@@ -1,0 +1,63 @@
+name: build-ksun-crownlte-q
+on:
+  push:
+    branches: [ksun-q]
+
+env:
+  KERNEL_REPO: https://github.com/exynos-linux-stable/crownlte.git
+  KERNEL_SHA: c729cf8afaf5a2b09fdb67af8ec548f81ae599c6
+  KSU_SRC_REPO: https://github.com/duhansysl/exynos9810-kernel.git
+  KSU_SRC_SHA: 06a7ccbae3688c0acbe8f75d900e479debf32872
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch kernel source (crownlte Android 10 / Q, 4.9.219, genuine Samsung TW10 base with FDE)
+        run: |
+          git init -q kernel
+          git -C kernel remote add origin "$KERNEL_REPO"
+          git -C kernel fetch -q --depth 1 origin "$KERNEL_SHA"
+          git -C kernel checkout -q FETCH_HEAD
+          git -C kernel log --oneline -1
+
+      - name: Fetch KernelSU-Next sources (as vendored by DS-ACK)
+        run: |
+          git init -q dsack
+          git -C dsack remote add origin "$KSU_SRC_REPO"
+          git -C dsack sparse-checkout set KernelSU-Next
+          git -C dsack fetch -q --depth 1 --filter=blob:none origin "$KSU_SRC_SHA"
+          git -C dsack checkout -q FETCH_HEAD
+          cp -r dsack/KernelSU-Next kernel/KernelSU-Next
+          ls kernel/KernelSU-Next/kernel | head -5
+
+      - name: Provide WireGuard sources (tolerant if the tree lacks net/wireguard)
+        run: |
+          git clone -q --depth 1 -b v1.0.20220627 https://github.com/WireGuard/wireguard-linux-compat.git wg || true
+          if [ -d kernel/net/wireguard ]; then
+            rm -rf kernel/net/wireguard; cp -r wg/src kernel/net/wireguard
+            sed -i 's/tristate/bool/;s/default m/default y/;' kernel/net/wireguard/Kconfig
+            touch kernel/net/wireguard/.check
+          fi
+
+      - name: Build
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD":/w -w /w ubuntu:20.04 bash /w/ksu/build-q.sh
+
+      - name: Tail of logs on failure
+        if: failure()
+        run: |
+          for f in out/ksu.log out/build.log out/selinux.log; do
+            [ -f "$f" ] && { echo "==== $f"; grep -n -E "error|Error|undefined|\*\*\*" "$f" | head -80; echo "---- tail"; tail -40 "$f"; }
+          done || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ksun-crownlte-q
+          path: out/
+          retention-days: 14
