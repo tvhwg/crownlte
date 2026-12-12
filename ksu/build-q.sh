@@ -12,6 +12,16 @@ cd /w/kernel
 export ARCH=arm64 SUBARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 aarch64-linux-gnu-gcc --version | head -1
 
+# --- device-spoof: make the kernel banner read like genuine stock Samsung ---------------------
+# /proc/version and uname are read by apps. The default build stamps the banner with the CI
+# container ("root@<hash>"), the Ubuntu build date, and (via LOCALVERSION below) "N960N-Q-KSUN"
+# -- all dead giveaways that the kernel is self-built on KernelSU. Set the user/host/timestamp
+# to the values a real SM-N960N Q build carries (read off the stock boot.img: built by
+# dpi@SWDH4620 for the 24343300 changelist). The compiler string is faked separately, lower down.
+export KBUILD_BUILD_USER=dpi
+export KBUILD_BUILD_HOST=SWDH4620
+export KBUILD_BUILD_TIMESTAMP='2022-07-29 05:28:48 UTC'   # 14:28:48 KST, the stock N960N Q stamp
+
 python3 /w/ksu/apply_ksu.py /w/kernel
 
 # conn_gadget ioctl macros are guarded by #if defined(__ANDROID__) (only set by the
@@ -24,8 +34,38 @@ grep -n "#if 1" drivers/usb/gadget/function/f_conn_gadget.ioctl.h
 # the checked-out files are mode 644 -> Error 126. Make all build .py/.sh executable.
 find scripts -type f \( -name "*.py" -o -name "*.sh" \) -exec chmod +x {} + 2>/dev/null || true
 
+# --- device-spoof: fake the compiler string in the banner -------------------------------------
+# linux_banner embeds LINUX_COMPILER, which scripts/mkcompile_h fills from `$CC -v` -> here that
+# reads "gcc version 9.4.0 (Ubuntu ...)", a giveaway no Samsung phone carries. Replace the line
+# that emits LINUX_COMPILER with the stock 9810 compiler literal. Self-healing: if the tree's
+# mkcompile_h isn't the single-line form we expect, the sh -n check fails and we revert, so the
+# build still succeeds (with the real string) instead of wasting a CI run on a bad guess.
+if grep -q 'LINUX_COMPILER' scripts/mkcompile_h; then
+  cp scripts/mkcompile_h /tmp/mkcompile_h.bak
+  python3 - <<'PY'
+p = 'scripts/mkcompile_h'
+fixed = 'gcc version 4.9.x 20150123 (prerelease) (GCC)'
+out = []
+for line in open(p).read().splitlines():
+    if 'LINUX_COMPILER' in line:
+        out.append('echo "#define LINUX_COMPILER \\"%s\\""' % fixed)
+    else:
+        out.append(line)
+open(p, 'w').write('\n'.join(out) + '\n')
+PY
+  if bash -n scripts/mkcompile_h; then
+    echo "mkcompile_h: LINUX_COMPILER pinned to stock"
+  else
+    echo "mkcompile_h: patch broke syntax, reverting (banner keeps the real compiler string)"
+    cp /tmp/mkcompile_h.bak scripts/mkcompile_h
+  fi
+fi
+
 make exynos9810-crownlte_defconfig
-scripts/config --set-str LOCALVERSION "-N960N-Q-4.9-KSUN" --enable KSU --enable KALLSYMS_ALL
+# LOCALVERSION: a stock-looking changelist suffix (the real SM-N960N Q build is 4.9.118-24343300;
+# our source is .219 so the banner reads 4.9.219-24343300 -- the KSUN/N960N tell is gone, only the
+# sublevel differs). Keep KSU + KALLSYMS_ALL.
+scripts/config --set-str LOCALVERSION "-24343300" --enable KSU --enable KALLSYMS_ALL
 make olddefconfig
 touch .scmversion
 grep -E "CONFIG_KSU|CONFIG_KPROBES|CONFIG_LOCALVERSION=|CONFIG_MODULES[= ]" .config || true
