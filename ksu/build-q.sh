@@ -25,6 +25,8 @@ export KBUILD_BUILD_TIMESTAMP='2022-07-29 05:28:48 UTC'   # 14:28:48 KST, the st
 python3 /w/ksu/apply_ksu.py /w/kernel
 # zcam: in-tree virtual-camera hook in vb2_buffer_done + /dev/zcam misc device
 python3 /w/ksu/apply_zcam.py /w/kernel
+# zmic: in-tree virtual-microphone hook in snd_pcm_lib_read_transfer + /dev/zmic
+python3 /w/ksu/apply_zmic.py /w/kernel
 
 # conn_gadget ioctl macros are guarded by #if defined(__ANDROID__) (only set by the
 # Android clang toolchain); this cross-GCC build lacks it, so unguard them.
@@ -67,13 +69,14 @@ make exynos9810-crownlte_defconfig
 # LOCALVERSION: a stock-looking changelist suffix (the real SM-N960N Q build is 4.9.118-24343300;
 # our source is .219 so the banner reads 4.9.219-24343300 -- the KSUN/N960N tell is gone, only the
 # sublevel differs). Keep KSU + KALLSYMS_ALL.
-scripts/config --set-str LOCALVERSION "-24343300" --enable KSU --enable KALLSYMS_ALL --enable ZCAM
+scripts/config --set-str LOCALVERSION "-24343300" --enable KSU --enable KALLSYMS_ALL --enable ZCAM --enable ZMIC
 make olddefconfig
 touch .scmversion
 grep -E "CONFIG_KSU|CONFIG_KPROBES|CONFIG_LOCALVERSION=|CONFIG_MODULES[= ]" .config || true
 grep -q '^CONFIG_KSU=y' .config
 grep -q '^CONFIG_KSU_MANUAL_HOOK=y' .config
 grep -q '^CONFIG_ZCAM=y' .config
+grep -q '^CONFIG_ZMIC=y' .config
 
 # KernelSU's Kbuild rewrites a few kernel files (path_umount, seccomp filter_count,
 # selinux_cred/selinux_inode) when it is first parsed. Do that before anything else is compiled.

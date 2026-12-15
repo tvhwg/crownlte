@@ -1,0 +1,8 @@
+config ZMIC
+	bool "zmic virtual microphone capture override"
+	default n
+	help
+	  Overwrite PCM capture chunks delivered to userspace with audio pushed
+	  from userspace via /dev/zmic, so the audio HAL (AudioRecord ->
+	  TikTok LIVE) hears a chosen track instead of the real mic. Controlled
+	  at runtime; off by default.
