@@ -1,0 +1,7 @@
+config ZCAM
+	bool "zcam virtual camera frame override"
+	default n
+	help
+	  Overwrite completed videobuf2 CAPTURE buffers with frames pushed from
+	  userspace via /dev/zcam, so the camera HAL sees a chosen video instead
+	  of the real sensor. Controlled at runtime; off by default.
